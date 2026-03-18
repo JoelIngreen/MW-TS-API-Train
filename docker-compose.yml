@@ -3,14 +3,14 @@ version: '3.8'
 services:
   postgres:
     image: postgres:15-alpine
-    container_name: api_postgres
+    container_name: mw_train_api_postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_USER:     ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_DB:       ${POSTGRES_DB}
     ports:
-     - "5433:5432"
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -20,28 +20,19 @@ services:
       retries: 5
 
   app:
-    image: ghcr.io/joelingreen/api_boilerplate:latest
-    container_name: api_app
+    image: ghcr.io/joelingreen/mw-train-api:latest
+    container_name: mw_train_api_app
     restart: unless-stopped
     ports:
-      - "${API_PORT}:20000"
+      - "${PORT}:20000"
     environment:
-      API_PORT: ${API_PORT}
-      enable_database: ${ENABLE_DATABASE}
-      DATABASE_URL: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
-      postgres_user: ${POSTGRES_USER}
-      postgres_password: ${POSTGRES_PASSWORD}
-      postgres_host: postgres
-      postgres_port: 5432
-      postgres_db: ${POSTGRES_DB}
-      schema_name: ${SCHEMA_NAME}
-      storage_path: ${STORAGE_PATH}
-      NODE_ENV: ${NODE_ENV}
+      NODE_ENV:          ${NODE_ENV}
+      PORT:              20000
+      ENABLE_DATABASE:   ${ENABLE_DATABASE}
+      DATABASE_URL:      "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
     depends_on:
       postgres:
         condition: service_healthy
-    volumes:
-      - ./storage:/app/storage
 
 volumes:
   postgres_data:

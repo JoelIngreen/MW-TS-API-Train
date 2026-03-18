@@ -24,7 +24,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # 🔧 FIX: convertir owner/repo a lowercase (GHCR lo exige)
+      # GHCR requires the image name to be lowercase
       - name: Extract image name
         id: meta
         run: |
@@ -41,7 +41,6 @@ jobs:
         run: |
           docker push ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
 
-      # ⭐ opcional pero muy recomendable
       - name: Tag latest
         run: |
           docker tag ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }} ${{ steps.meta.outputs.image }}:latest
