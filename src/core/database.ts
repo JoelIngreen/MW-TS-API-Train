@@ -1,100 +1,52 @@
 import { PrismaClient } from '@prisma/client';
-import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { settings } from './config.js';
+import { Pool } from 'pg';
+import { envs } from './config';
+import { getLogger } from './logger';
 
-let prisma: PrismaClient | null = null;
+const log = getLogger('database');
 
-/**
- * Initialize Prisma Client with pg adapter (Prisma 7 way)
- */
-export function initializeDatabase(): PrismaClient | null {
-  if (!settings.enableDatabase) {
-    console.log('⚠️  Database is DISABLED. Skipping Prisma setup.');
-    return null;
+// ─── Singleton factory ────────────────────────────────────────────────────────
+
+function createPrismaClient(): PrismaClient {
+  if (!envs.DATABASE_URL) {
+    throw new Error('DATABASE_URL is required when ENABLE_DATABASE=1');
   }
-
-  if (!settings.databaseUrl) {
-    throw new Error('Database URL is not configured properly');
-  }
-
-  console.log('📊 Database is ENABLED. Initializing Prisma Client with pg adapter...');
-
-  try {
-    // Create pg connection pool
-    const pool = new Pool({
-      connectionString: settings.databaseUrl,
-      max: 20,
-      idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 2000,
-    });
-
-    // Create Prisma adapter for pg
-    const adapter = new PrismaPg(pool);
-
-    // Initialize Prisma with adapter
-    prisma = new PrismaClient({
-      adapter,
-      log: process.env.NODE_ENV === 'development' 
-        ? ['query', 'info', 'warn', 'error'] 
-        : ['warn', 'error'],
-    });
-
-    // Test connection
-    prisma.$connect()
-      .then(() => {
-        console.log('✅ Prisma connected to database successfully (Prisma 7)');
-      })
-      .catch((error) => {
-        console.error('❌ Prisma connection failed:', error);
-        throw error;
-      });
-
-    return prisma;
-  } catch (error) {
-    console.error('❌ Error initializing Prisma:', error);
-    throw error;
-  }
+  const pool    = new Pool({ connectionString: envs.DATABASE_URL });
+  const adapter = new PrismaPg(pool);
+  return new PrismaClient({ adapter } as any);
 }
 
-/**
- * Get Prisma Client instance
- * @throws Error if database is not enabled or not initialized
- */
-export function getPrisma(): PrismaClient {
-  if (!settings.enableDatabase) {
-    throw new Error('Cannot get Prisma client because the database connection is disabled');
-  }
+// ─── Exported singleton ───────────────────────────────────────────────────────
+//
+// `prisma` is `null` when ENABLE_DATABASE=0 (mock mode).
+// All routes guard with `requireDb()` before using it.
 
+export const prisma: PrismaClient | null = envs.ENABLE_DATABASE
+  ? createPrismaClient()
+  : null;
+
+if (!envs.ENABLE_DATABASE) {
+  log.warn('ENABLE_DATABASE=0 — running without PostgreSQL.');
+}
+
+// ─── Startup validation ───────────────────────────────────────────────────────
+
+/**
+ * Verifies the database connection is reachable.
+ * Called once during bootstrap — exits the process if it fails.
+ */
+export async function validateDatabaseConnection(): Promise<void> {
   if (!prisma) {
-    throw new Error('Prisma client not initialized. Call initializeDatabase() first');
+    log.warn('ENABLE_DATABASE=0 — skipping DB connection check.');
+    return;
   }
 
-  return prisma;
-}
-
-/**
- * Close database connection
- */
-export async function closeDatabaseConnection(): Promise<void> {
-  if (prisma) {
-    await prisma.$disconnect();
-    console.log('📊 Prisma disconnected from database');
-    prisma = null;
-  }
-}
-
-/**
- * Health check - test database connection
- */
-export async function testConnection(): Promise<boolean> {
-  if (!prisma) return false;
-  
   try {
     await prisma.$queryRaw`SELECT 1`;
-    return true;
-  } catch (error) {
-    console.error('Database health check failed:', error);
-    return false;
+    log.info('DB connection verified.');
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`Cannot connect to database. Check DATABASE_URL.\nDetail: ${msg}`);
   }
 }

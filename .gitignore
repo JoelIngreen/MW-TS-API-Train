@@ -1,14 +1,7 @@
-node_modules
-# Keep environment variables out of version control
-.env
-
-/src/generated/prisma
 # Environment variables
 .env
 .env.local
 .env.production
-
-# Keep example
 !.env.example
 
 # Node
@@ -18,5 +11,10 @@ dist/
 # Storage
 storage/
 
+# Logs
+logs/
+*.log
+
 # Prisma
 prisma/.env
+/src/generated/prisma

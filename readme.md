@@ -1,133 +1,331 @@
-<p align="right">
-  🇬🇧 English | <a href="readme.es.md">🇪🇸 Español</a>
-</p>
+# mw-train-api
 
-# API Boilerplate (Node + Express + TypeScript + Prisma + PostgreSQL)
+Node.js + TypeScript REST API that exposes real-time train snapshot data ingested by `mw-train-ingestor-job`. Built with Express, Prisma and Zod, with automatic OpenAPI documentation and cursor-based pagination on all list endpoints.
 
-## 🚀 START IN 30 SECONDS (COPY & PASTE)
+---
 
-**Linux / macOS**
-
+## Quick start
 ```bash
-git clone https://github.com/DEIN-INGREEN/MW-TS-API-template.git
-cd MW-TS-API-template
 cp .env.example .env
-docker compose pull
-docker compose up -d
-```
-
-**Windows (PowerShell)**
-
-```powershell
-git clone https://github.com/DEIN-INGREEN/MW-TS-API-template.git
-cd MW-TS-API-template
-copy .env.example .env
-docker compose pull
-docker compose up -d
-```
-
-Then open in your browser:
-
-- http://localhost:20000/health
-- http://localhost:20000/docs
-
-> You do **NOT** need to install Node, npm, Prisma or PostgreSQL.  
-> Docker runs everything automatically.
-
----
-
-## ✨ What is this project
-
-Production-ready template to build modern REST APIs with typed validation, automatic documentation and optional PostgreSQL database.
-
-## ✨ Features
-
-- Node 20 + TypeScript (ESM)
-- Express 5
-- Prisma 7 (adapter-pg)
-- PostgreSQL
-- Zod validation
-- Automatic Swagger / OpenAPI
-- Docker ready (no local installation)
-- Real healthcheck
-- Works even without DB (memory mode)
-
----
-
-## 🧠 How it works internally
-
-The project starts two containers:
-
-- `app` → compiled API
-- `postgres` → database
-
-The team only runs `docker compose`. Nothing else.
-
----
-
-## 📁 Structure
-
-```
-src/
- ├─ api/       routes
- ├─ core/      config and db
- ├─ models/    zod schemas
- ├─ services/  business logic
- └─ index.ts   bootstrap
-```
-
----
-
-## 💻 Local development (optional)
-
-Only if you want to develop inside the project:
-
-```bash
 npm install
+npx prisma generate
 npm run dev
 ```
 
----
+Open in your browser:
 
-## 🧪 Useful endpoints
+- `http://localhost:20000/api/v1/docs` — Swagger UI
+- `http://localhost:20000/api/v1/health` — health check
 
-| Endpoint  | Description    |
-|-----------|----------------|
-| `/health` | service status |
-| `/docs`   | swagger UI     |
+> `ENABLE_DATABASE=0` by default. The API starts without a database — data endpoints return `503` and `/api/v1/health` reports `db: disabled`. Set `ENABLE_DATABASE=1` and provide `DATABASE_URL` to connect to PostgreSQL.
 
 ---
 
-## 🐳 Team workflow
+## Environment variables
 
-**You (dev):**
-
+Copy the example file and fill in the values:
 ```bash
-git push
-# → GitHub builds image automatically
+cp .env.example .env
 ```
 
-**Team:**
+| Variable          | Required                   | Description                                                                 |
+|-------------------|----------------------------|-----------------------------------------------------------------------------|
+| `NODE_ENV`        | No                         | `development` or `production`. Default: `development`                       |
+| `PORT`            | No                         | HTTP server port. Default: `20000`                                          |
+| `ENABLE_DATABASE` | No                         | `1` enables PostgreSQL, `0` runs in mock mode. Default: `0`                 |
+| `DATABASE_URL`    | If `ENABLE_DATABASE=1`     | Full Prisma/PostgreSQL connection string                                    |
 
-```bash
-git pull
-docker compose pull
-docker compose up -d
+**Mock mode** (`ENABLE_DATABASE=0`): the server starts and all validation logic runs normally, but data endpoints return `503` and `/api/v1/health` reports `db: disabled`. Useful for local development without a database and for running smoke tests in CI.
+
+---
+
+## Project structure
+```
+src/
+├── api/
+│   └── trains.router.ts      Route handlers — validates input, calls service, returns response
+├── core/
+│   ├── config.ts             Environment variables via env-var
+│   ├── database.ts           Prisma singleton + startup validation
+│   ├── logger.ts             Winston logger with getLogger(name)
+│   └── swagger.ts            OpenAPI spec generated with zod-to-openapi
+├── models/
+│   └── train.schemas.ts      Zod schemas for query params, responses and OpenAPI types
+├── services/
+│   └── trains.service.ts     All Prisma queries — router never touches the DB directly
+├── app.ts                    Express app factory (no listen — imported by tests)
+└── index.ts                  Bootstrap: validates DB connection, starts server
+prisma/
+├── schema.prisma             Source of truth for the DB schema
+├── prisma.config.ts          Prisma 7 config with pg adapter
+└── seed.ts                   Idempotent seed (project, route, stations)
+tests/
+└── smoke.test.ts             44 smoke tests covering all endpoints
 ```
 
-> Never run the image alone using `docker run`.  
-> Always use `docker compose`.
+---
+
+## Database
+
+### Stack
+
+PostgreSQL accessed via **Prisma 7** using the native `pg` driver through `@prisma/adapter-pg`. The client is initialised once as a module-level singleton in `src/core/database.ts`:
+```typescript
+const pool    = new Pool({ connectionString: DATABASE_URL });
+const adapter = new PrismaPg(pool);
+export const prisma = new PrismaClient({ adapter });
+```
+
+`prisma` is `null` when `ENABLE_DATABASE=0`. All routes check this with `requireDb()` before calling the service layer.
+
+### Migrations
+```bash
+# Generate client after schema changes
+npx prisma generate
+
+# Apply migrations in development
+npx prisma migrate dev
+
+# Apply migrations in production
+npx prisma migrate deploy
+
+# Seed project, route and stations (idempotent)
+npx prisma db seed
+```
+
+The schema source of truth is `prisma/schema.prisma`. To generate the equivalent SQL for review:
+```bash
+npx prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script > docs/schema.sql
+```
 
 ---
 
-## ⚠️ Common issues
+## Running the API
 
-**Port already in use**  
-Change `API_PORT` in `.env`
+### Development
+```bash
+npm run dev
+```
 
-**DB disabled**  
-Set `ENABLE_DATABASE=1` in `.env`
+Starts the server with `tsx watch` — restarts automatically on file changes.
+
+### Production
+```bash
+npm run build
+npm start
+```
+
+### Docker
+```bash
+docker build -t mw-train-api .
+docker run --rm --env-file .env -p 20000:20000 mw-train-api
+```
 
 ---
 
-This repo is designed so anyone can run the API in under 1 minute. Thanks.
+## API reference
+
+All endpoints are prefixed with `/api/v1`. Full interactive docs at `/api/v1/docs`.
+
+### GET /api/v1/health
+
+Readiness check for the API and database layer.
+
+| `db` value    | Meaning                                             |
+|---------------|-----------------------------------------------------|
+| `connected`   | DB reachable — `SELECT 1` succeeded                 |
+| `disabled`    | `ENABLE_DATABASE=0` — mock mode, intentionally off  |
+| `unreachable` | DB configured but connection failed                 |
+
+`200` with DB disabled:
+```json
+{ "status": "ok", "db": "disabled" }
+```
+
+`200` with DB connected:
+```json
+{ "status": "ok", "db": "connected" }
+```
+
+`503` with DB unreachable:
+```json
+{ "status": "error", "db": "unreachable" }
+```
+
+---
+
+### GET /api/v1/trains
+
+Returns the most recent snapshot per device from the last successful batch.
+
+| Param          | Type            | Description                                                           |
+|----------------|-----------------|-----------------------------------------------------------------------|
+| `ids`          | `string`        | Comma-separated device IDs, e.g. `301,314`. Empty entries are ignored |
+| `active`       | `true\|false`   | Filter by active status                                               |
+| `updatedSince` | ISO 8601        | Return only snapshots created after this datetime                     |
+| `limit`        | integer (1–100) | Page size. Default: `50`                                              |
+| `cursor`       | ISO 8601        | `dateCreated` of the last item seen — cursor pagination               |
+
+`updatedSince` and `cursor` are merged: both filters apply at the same time without overwriting each other. Returns an empty list if there is no successful batch yet.
+
+---
+
+### GET /api/v1/trains/values
+
+Fetches historical snapshots for multiple devices in a single request, avoiding N separate calls to `/trains/:id/history`.
+
+| Param    | Type            | Description                                       |
+|----------|-----------------|---------------------------------------------------|
+| `ids`    | `string`        | **Required.** Comma-separated device IDs (max 50) |
+| `from`   | ISO 8601        | Start of date range. Default: last 24 hours       |
+| `to`     | ISO 8601        | End of date range. Default: now                   |
+| `limit`  | integer (1–100) | Page size. Default: `50`                          |
+| `cursor` | ISO 8601        | `dateCreated` of the last item seen               |
+
+`from` must be before or equal to `to`, otherwise `400`.
+
+**Response shape:**
+```jsonc
+{
+  "count": 50,
+  "nextCursor": "2026-03-12T10:42:03.357Z",
+  "data": [],       // flat array ordered by dateCreated asc
+  "grouped": {      // same page keyed by idDevice — O(1) access per device
+    "301": [],
+    "302": [],
+    "314": []
+  }
+}
+```
+
+Both `data` and `grouped` represent the same page. `grouped` is built in memory from `data` with no extra DB query. Pagination is global across all requested devices — for strict per-device pagination use `GET /trains/:id/history`.
+
+---
+
+### GET /api/v1/trains/:id
+
+Returns the active snapshot for a single device from the last successful batch.
+
+Returns `404` if there is no successful batch yet, or if the device is not present and active in that batch.
+
+---
+
+### GET /api/v1/trains/:id/history
+
+Returns snapshots for a single device in a date range.
+
+| Param    | Type            | Description                                 |
+|----------|-----------------|---------------------------------------------|
+| `from`   | ISO 8601        | Start of date range. Default: last 24 hours |
+| `to`     | ISO 8601        | End of date range. Default: now             |
+| `limit`  | integer (1–100) | Page size. Default: `50`                    |
+| `cursor` | ISO 8601        | `dateCreated` of the last item seen         |
+
+`from` must be before or equal to `to`, otherwise `400`.
+
+Returns `404` only if the device ID does not exist in `cfg_device`. If the device exists but has no snapshots in the requested window, the response is `200` with `count: 0` and `data: []`.
+
+---
+
+### GET /api/v1/trains/:id/values
+
+Alias of `GET /api/v1/trains/:id/history`. Returns snapshots for a single device in a date range with identical params and response shape.
+
+| Param    | Type            | Description                                 |
+|----------|-----------------|---------------------------------------------|
+| `from`   | ISO 8601        | Start of date range. Default: last 24 hours |
+| `to`     | ISO 8601        | End of date range. Default: now             |
+| `limit`  | integer (1–100) | Page size. Default: `50`                    |
+| `cursor` | ISO 8601        | `dateCreated` of the last item seen         |
+
+`from` must be before or equal to `to`, otherwise `400`.
+
+Returns `404` only if the device ID does not exist in `cfg_device`. If the device exists but has no snapshots in the requested window, the response is `200` with `count: 0` and `data: []`.
+
+---
+
+### GET /api/v1/batches
+
+Returns job execution history ordered by `dateStart` descending.
+
+| Param   | Type            | Description              |
+|---------|-----------------|--------------------------|
+| `limit` | integer (1–100) | Page size. Default: `20` |
+
+---
+
+## Error reference
+
+| Status | Condition                                                                                                       |
+|--------|-----------------------------------------------------------------------------------------------------------------|
+| `400`  | Invalid query param, invalid date, non-numeric limit, `from > to`, empty `ids`, or more than 50 IDs in `/trains/values` |
+| `404`  | No successful batch or device missing/inactive in `/trains/:id`, or nonexistent device in `/trains/:id/history` or `/trains/:id/values` |
+| `503`  | Database disabled for data endpoints, or DB unreachable in `/api/v1/health`                                     |
+| `500`  | Unexpected server error                                                                                         |
+
+---
+
+## Testing
+
+Smoke tests covering all endpoints via Supertest — no server port opened, no scheduler started.
+```bash
+# Mock mode — no database required (data endpoints assert 503)
+npm test
+
+# With a real database (data endpoints assert 200 and validate response body)
+ENABLE_DATABASE=1 npm test
+```
+
+| Suite                             | Tests  | What is verified                                                                                    |
+|-----------------------------------|--------|-----------------------------------------------------------------------------------------------------|
+| `GET /api/v1/health`              | 3      | `status: ok`, valid `db` field, `db: disabled` in mock mode                                         |
+| `GET /api/v1/trains`              | 8      | Happy path, `400` on invalid params, `ids` filter, `active` filter, pagination, combined cursor      |
+| `GET /api/v1/trains/values`       | 10     | Happy path, dual `data`/`grouped` shape, all `400` cases, date range, single id, id sanitisation    |
+| `GET /api/v1/trains/:id`          | 3      | `404` for unknown device, required snapshot fields, `503` in mock mode                               |
+| `GET /api/v1/trains/:id/history`  | 9      | Happy path, `404` for unknown device, all `400` cases, pagination, range + pagination, device fields |
+| `GET /api/v1/trains/:id/values`   | 8      | Same coverage as `/history` — alias endpoint                                                        |
+| `GET /api/v1/batches`             | 3      | Happy path, custom `limit`, `400` on invalid `limit`                                                |
+| `GET /api/v1/docs.json`           | 1      | OpenAPI spec has `openapi`, `info`, `paths`                                                         |
+| **Total**                         | **45** |                                                                                                     |
+
+The same test file works in CI without a database and in development with a real one — the `DB_ENABLED` flag bifurcates expectations automatically.
+
+---
+
+## Quick curl tests
+```bash
+curl http://localhost:20000/api/v1/health
+curl http://localhost:20000/api/v1/trains
+curl "http://localhost:20000/api/v1/trains?ids=301,314&active=true"
+curl "http://localhost:20000/api/v1/trains?limit=3"
+curl http://localhost:20000/api/v1/trains/301
+curl "http://localhost:20000/api/v1/trains/301/history?from=2026-03-05T00:00:00Z&to=2026-03-05T23:59:59Z"
+curl "http://localhost:20000/api/v1/trains/301/history?limit=5"
+curl "http://localhost:20000/api/v1/trains/301/values?from=2026-03-05T00:00:00Z&to=2026-03-05T23:59:59Z"
+curl "http://localhost:20000/api/v1/trains/301/values?limit=5"
+curl "http://localhost:20000/api/v1/trains/values?ids=301,302,314"
+curl "http://localhost:20000/api/v1/trains/values?ids=301,302&from=2026-03-12T00:00:00Z&to=2026-03-12T23:59:59Z"
+curl "http://localhost:20000/api/v1/batches?limit=5"
+```
+
+---
+
+## Troubleshooting
+
+**`Cannot find module '@prisma/client'` or Prisma type errors**
+Run `npx prisma generate` after every schema change or fresh `npm install`.
+
+**`ENABLE_DATABASE=1` but the server exits immediately with a DB error**
+Check that `DATABASE_URL` is reachable. Verify credentials, host, and port. Use `ENABLE_DATABASE=0` to start without a database.
+
+**`npm run dev` exits before serving the API**
+With `ENABLE_DATABASE=1`, startup validates the DB connection. If unreachable, the process exits before opening the port. Fix connectivity first or switch to mock mode.
+
+**Jest hangs after tests finish**
+Add `forceExit: true` to `jest.config.js` — caused by the Prisma connection pool staying open after the suite completes.
+
+---
+
+## Relation to mw-train-ingestor-job
+
+This repo contains only the **read API**. It shares the same PostgreSQL database and Prisma schema as `mw-train-ingestor-job`, which is responsible for fetching data from the external train API, calculating positions with Turf.js and writing snapshots to the database. Neither repo depends on the other at runtime — they communicate only through the shared database.

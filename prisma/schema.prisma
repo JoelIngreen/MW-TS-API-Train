@@ -6,25 +6,183 @@ datasource db {
   provider = "postgresql"
 }
 
-// Items table (para el ejemplo)
-model Item {
-  id       Int    @id @default(autoincrement())
-  name     String @db.VarChar(255)
-  category String @db.VarChar(100)
-  price    Float
+// ─── ENUMs ────────────────────────────────────────────────────────────────────
 
-  @@map("items")
+enum InfrastructureType {
+  STATION
+  ROUTE
 }
 
-// Documents table (para referencia futura)
-model Document {
-  id          Int      @id @default(autoincrement())
-  fileName    String   @map("file_name") @db.VarChar(255)
-  md5         String   @db.VarChar(32)
-  storagePath String   @map("storage_path") @db.Text
-  metadata    Json?
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+enum DeviceType {
+  TRAIN
+  BUS
+  SENSOR
+}
 
-  @@map("documents")
+enum DeviceStatus {
+  ACTIVE
+  INACTIVE
+  MAINTENANCE
+}
+
+enum BatchStatus {
+  PENDING
+  SUCCESS
+  PARTIAL
+  ERROR
+}
+
+// ─── cfg_ — CONFIGURACIÓN ─────────────────────────────────────────────────────
+
+model CfgProject {
+  id          String   @id @db.VarChar(10)
+  deName      String
+  dateCreated DateTime @default(now())
+
+  devices         CfgProjectDevice[]
+  infrastructures RailProjectInfrastructure[]
+
+  @@map("cfg_project")
+}
+
+model CfgDevice {
+  id           String       @id @db.VarChar(10)
+  deExternalId String       @unique @db.VarChar(50)
+  deType       DeviceType   @default(TRAIN)
+  deName       String?
+  deStatus     DeviceStatus @default(ACTIVE)
+  createdBy    String       @db.VarChar(10)
+  updatedBy    String?      @db.VarChar(10)
+  deletedBy    String?      @db.VarChar(10)
+  dateCreated  DateTime     @default(now())
+  dateUpdated  DateTime?
+  dateDeleted  DateTime?
+
+  projectLinks CfgProjectDevice[]
+  snapshots    JobDeviceSnapshot[]
+
+  @@index([deExternalId])
+  @@index([deType])
+  @@index([deStatus])
+  @@map("cfg_device")
+}
+
+model CfgProjectDevice {
+  idProject   String    @db.VarChar(10)
+  idDevice    String    @db.VarChar(10)
+  createdBy   String    @db.VarChar(10)
+  updatedBy   String?   @db.VarChar(10)
+  deletedBy   String?   @db.VarChar(10)
+  dateCreated DateTime  @default(now())
+  dateUpdated DateTime?
+  dateDeleted DateTime?
+
+  project CfgProject @relation(fields: [idProject], references: [id])
+  device  CfgDevice  @relation(fields: [idDevice], references: [id])
+
+  @@id([idProject, idDevice])
+  @@index([idProject])
+  @@index([idDevice])
+  @@map("cfg_project_device")
+}
+
+// ─── rail_ — INFRAESTRUCTURA FERROVIARIA ──────────────────────────────────────
+
+model RailInfrastructure {
+  id          String             @id @db.VarChar(10)
+  deName      String
+  deType      InfrastructureType
+  geoJson     Json
+  createdBy   String             @db.VarChar(10)
+  updatedBy   String?            @db.VarChar(10)
+  deletedBy   String?            @db.VarChar(10)
+  dateCreated DateTime           @default(now())
+  dateUpdated DateTime?
+  dateDeleted DateTime?
+
+  projectLinks        RailProjectInfrastructure[]
+  snapshotsDeparture  JobDeviceSnapshot[]         @relation("DepartureStation")
+  snapshotsNext       JobDeviceSnapshot[]         @relation("NextStation")
+
+  @@index([deType])
+  @@index([deName])
+  @@map("rail_infrastructure")
+}
+
+model RailProjectInfrastructure {
+  idProject        String    @db.VarChar(10)
+  idInfrastructure String    @db.VarChar(10)
+  createdBy        String    @db.VarChar(10)
+  updatedBy        String?   @db.VarChar(10)
+  deletedBy        String?   @db.VarChar(10)
+  dateCreated      DateTime  @default(now())
+  dateUpdated      DateTime?
+  dateDeleted      DateTime?
+
+  project        CfgProject         @relation(fields: [idProject], references: [id])
+  infrastructure RailInfrastructure @relation(fields: [idInfrastructure], references: [id])
+
+  @@id([idProject, idInfrastructure])
+  @@index([idProject])
+  @@map("rail_project_infrastructure")
+}
+
+// ─── job_ — OPERACIONAL ───────────────────────────────────────────────────────
+
+model JobExecutionBatch {
+  id                   String      @id @default(uuid())
+  dateStart            DateTime    @db.Timestamptz
+  dateEnd              DateTime?   @db.Timestamptz
+  nmDevicesDetected    Int?
+  nmDevicesDeactivated Int?
+  deStatus             BatchStatus @default(PENDING)
+  deError              String?
+  dateCreated          DateTime    @default(now()) @db.Timestamptz
+
+  rawData   JobRawData[]
+  snapshots JobDeviceSnapshot[]
+
+  @@index([dateStart])
+  @@index([deStatus])
+  @@map("job_execution_batch")
+}
+
+model JobRawData {
+  id            String   @id @default(uuid())
+  idBatch       String
+  executionDate DateTime @db.Timestamptz
+  payload       Json
+  dateCreated   DateTime @default(now()) @db.Timestamptz
+
+  batch JobExecutionBatch @relation(fields: [idBatch], references: [id])
+
+  @@index([idBatch])
+  @@index([executionDate])
+  @@map("job_raw_data")
+}
+
+model JobDeviceSnapshot {
+  id                     String       @id @default(uuid())
+  idDevice               String       @db.VarChar(10)
+  idBatch                String
+  idDepartureStation     String?      @db.VarChar(10)
+  idNextStation          String?      @db.VarChar(10)
+  deStatus               DeviceStatus @default(ACTIVE)
+  nmMinutesToNextStation Float?
+  nmLat                  Float?
+  nmLng                  Float?
+  flActive               Boolean      @default(true)
+  dateCreated            DateTime     @default(now()) @db.Timestamptz
+
+  device           CfgDevice           @relation(fields: [idDevice], references: [id])
+  batch            JobExecutionBatch   @relation(fields: [idBatch], references: [id])
+  departureStation RailInfrastructure? @relation("DepartureStation", fields: [idDepartureStation], references: [id])
+  nextStation      RailInfrastructure? @relation("NextStation", fields: [idNextStation], references: [id])
+
+  @@index([idDevice, dateCreated])
+  @@index([idBatch])
+  @@index([idDepartureStation])
+  @@index([idNextStation])
+  @@index([deStatus])
+  @@map("job_device_snapshot")
 }

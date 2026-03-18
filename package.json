@@ -1,33 +1,47 @@
 {
-  "name": "api_boilerplate_node",
+  "name": "mw-train-api",
   "version": "1.0.0",
-  "description": "API template with Express, TypeScript and PostgreSQL",
-  "type": "module",
+  "description": "Train data REST API",
   "main": "dist/index.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc -p tsconfig.json",
-    "start": "node dist/index.js"
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "test": "jest",
+    "test:smoke": "jest smoke.test.ts",
+    "test:smoke:db": "ENABLE_DATABASE=1 jest smoke.test.ts"
   },
   "dependencies": {
+    "@asteasolutions/zod-to-openapi": "^8.4.3",
     "@prisma/adapter-pg": "^7.4.0",
-    "@prisma/client": "^7.4.0",
-    "dotenv": "^17.3.1",
-    "express": "^5.2.1",
+    "@prisma/client": "^7.4.2",
+    "dotenv": "^16.6.1",
+    "env-var": "^7.5.0",
+    "express": "^4.19.2",
     "pg": "^8.18.0",
-    "swagger-jsdoc": "^6.2.8",
     "swagger-ui-express": "^5.0.1",
-    "winston": "^3.19.0",
+    "winston": "^3.17.0",
     "zod": "^4.3.6"
   },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
   "devDependencies": {
-    "@types/express": "^5.0.6",
-    "@types/node": "^25.2.3",
+    "@types/express": "^5.0.1",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.13.10",
     "@types/pg": "^8.16.0",
-    "@types/swagger-jsdoc": "^6.0.4",
+    "@types/supertest": "^7.2.0",
     "@types/swagger-ui-express": "^4.1.8",
-    "prisma": "^7.4.0",
-    "tsx": "^4.21.0",
-    "typescript": "^5.9.3"
+    "jest": "^30.3.0",
+    "prisma": "^7.4.2",
+    "supertest": "^7.2.2",
+    "ts-jest": "^29.4.6",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
   }
 }
