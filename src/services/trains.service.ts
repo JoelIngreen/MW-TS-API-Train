@@ -132,10 +132,24 @@ export async function getSnapshotById(idDevice: string) {
 
   if (!lastBatch) return null;
 
-  return prisma!.jobDeviceSnapshot.findFirst({
+  // Primero busca en el último batch
+  const snapshot = await prisma!.jobDeviceSnapshot.findFirst({
     where:   { idDevice, idBatch: lastBatch.id, flActive: true },
     include: SNAPSHOT_INCLUDE,
   });
+
+  if (snapshot) return { ...snapshot, _source: 'live' };
+
+  // Si no está en el último batch, busca el más reciente conocido
+  const lastKnown = await prisma!.jobDeviceSnapshot.findFirst({
+    where:   { idDevice, flActive: true },
+    include: SNAPSHOT_INCLUDE,
+    orderBy: { dateCreated: 'desc' },
+  });
+
+  if (!lastKnown) return null;
+
+  return { ...lastKnown, _source: 'last_known' };
 }
 
 // ─── GET /trains/:id/history ──────────────────────────────────────────────────
