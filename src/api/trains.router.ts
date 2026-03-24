@@ -111,7 +111,7 @@ router.get(
       const snapshot = await getSnapshotById(idDevice);
 
       if (!snapshot) {
-        res.status(404).json({ error: `Device ${idDevice} not found in last batch.` });
+        res.status(404).json({ error: `Device ${idDevice} not found.` });
         return;
       }
 
