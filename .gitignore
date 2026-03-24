@@ -1,20 +1,24 @@
-# Environment variables
+# ── Environment variables ────────────────────────────────────────────────────
 .env
 .env.local
 .env.production
 !.env.example
 
-# Node
+# ── Node ─────────────────────────────────────────────────────────────────────
 node_modules/
 dist/
 
-# Storage
+# ── Storage ──────────────────────────────────────────────────────────────────
 storage/
 
-# Logs
+# ── Logs ─────────────────────────────────────────────────────────────────────
 logs/
 *.log
 
-# Prisma
+# ── Prisma ───────────────────────────────────────────────────────────────────
 prisma/.env
 /src/generated/prisma
+
+# ── GitLab CI artifacts (generados localmente al testear con gitlab-runner) ──
+.gitlab-runner/
+ci_artifacts/

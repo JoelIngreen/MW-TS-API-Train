@@ -2,7 +2,15 @@ version: '3.8'
 
 services:
   app:
+    # ── Elige UNO de los dos registries según desde dónde despliegas ──────────
+    #
+    # GitLab Container Registry (recomendado para pipelines GitLab):
+    #image: registry.gitlab.com/${GITLAB_NAMESPACE}/mw-train-api:latest
+    #
+    # GitHub Container Registry (si sigues desplegando desde GitHub):
     image: ghcr.io/joelingreen/mw-train-api:latest
+    #
+    # ─────────────────────────────────────────────────────────────────────────
     container_name: mw_train_api_app
     restart: unless-stopped
     ports:

@@ -1,15 +1,57 @@
 stages:
+  - test
   - build
 
-docker-build-master:
-  image: docker:latest
-  stage: build
-  services:
-    - docker:dind
-  variables:
-    IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG
-  before_script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+# Variables globales — define estas en GitLab → Settings → CI/CD → Variables
+# CI_REGISTRY_USER     → tu usuario de GitLab (o usa el built-in $CI_REGISTRY_USER)
+# CI_REGISTRY_PASSWORD → tu token/contraseña  (o usa el built-in $CI_REGISTRY_PASSWORD)
+# GitLab inyecta automáticamente CI_REGISTRY, CI_REGISTRY_IMAGE, CI_COMMIT_REF_SLUG
+
+variables:
+  # Usar el registry integrado de GitLab (registry.gitlab.com)
+  IMAGE: $CI_REGISTRY_IMAGE
+  TAG: $CI_COMMIT_REF_SLUG          # "main", "dev", etc.
+  DOCKER_BUILDKIT: "1"
+
+# ─────────────────────────────────────────
+# STAGE: test
+# ─────────────────────────────────────────
+test:
+  stage: test
+  image: node:20-alpine
+  only:
+    - main
+  cache:
+    key: "$CI_COMMIT_REF_SLUG-npm"
+    paths:
+      - node_modules/
   script:
-    - docker build -t $IMAGE_TAG .
-    - docker push $IMAGE_TAG
+    - npm ci
+    - npx prisma generate
+    - npm test
+
+# ─────────────────────────────────────────
+# STAGE: build & push
+# ─────────────────────────────────────────
+build:
+  stage: build
+  image: docker:26
+  services:
+    - docker:26-dind
+  only:
+    - main
+  needs:
+    - test                            # solo arranca si test pasa (igual que GitHub)
+  before_script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+  script:
+    # Build
+    - docker build -t "$IMAGE:$TAG" .
+    # Push con el tag de la rama (ej: "main")
+    - docker push "$IMAGE:$TAG"
+    # Tag + push "latest" solo cuando es la rama main
+    - |
+      if [ "$CI_COMMIT_REF_NAME" = "main" ]; then
+        docker tag "$IMAGE:$TAG" "$IMAGE:latest"
+        docker push "$IMAGE:latest"
+      fi
