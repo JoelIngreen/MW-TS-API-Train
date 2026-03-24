@@ -28,14 +28,16 @@ Copy the example file and fill in the values:
 cp .env.example .env
 ```
 
-| Variable          | Required                   | Description                                                                 |
-|-------------------|----------------------------|-----------------------------------------------------------------------------|
-| `NODE_ENV`        | No                         | `development` or `production`. Default: `development`                       |
-| `PORT`            | No                         | HTTP server port. Default: `20000`                                          |
-| `ENABLE_DATABASE` | No                         | `1` enables PostgreSQL, `0` runs in mock mode. Default: `0`                 |
-| `DATABASE_URL`    | If `ENABLE_DATABASE=1`     | Full Prisma/PostgreSQL connection string                                    |
+| Variable          | Required               | Description                                                                                                           |
+|-------------------|------------------------|-----------------------------------------------------------------------------------------------------------------------|
+| `NODE_ENV`        | No                     | `development` or `production`. Default: `development`                                                                 |
+| `PORT`            | No                     | HTTP server port. Default: `20000`                                                                                    |
+| `ENABLE_DATABASE` | No                     | `1` enables PostgreSQL, `0` runs in mock mode. Default: `0`                                                           |
+| `DATABASE_URL`    | If `ENABLE_DATABASE=1` | Full Prisma/PostgreSQL connection string, e.g. `postgresql://user:pass@host:5432/dbname?schema=myschema`              |
 
 **Mock mode** (`ENABLE_DATABASE=0`): the server starts and all validation logic runs normally, but data endpoints return `503` and `/api/v1/health` reports `db: disabled`. Useful for local development without a database and for running smoke tests in CI.
+
+> **Note:** If your password contains special characters (e.g. `#`), URL-encode them in `DATABASE_URL` — `#` becomes `%23`. Example: `postgresql://user:p%23ss@host:5432/db?schema=myschema`.
 
 ---
 
@@ -78,6 +80,10 @@ export const prisma = new PrismaClient({ adapter });
 
 `prisma` is `null` when `ENABLE_DATABASE=0`. All routes check this with `requireDb()` before calling the service layer.
 
+### External database
+
+The API connects to an external PostgreSQL instance — no database container is bundled with this service. Set `DATABASE_URL` in your `.env` to point at the remote host before starting the server or deploying via Docker. Ensure the remote host's firewall allows inbound connections on port `5432` from your server's IP.
+
 ### Migrations
 ```bash
 # Generate client after schema changes
@@ -116,10 +122,47 @@ npm start
 ```
 
 ### Docker
+
+The Docker setup connects directly to an external PostgreSQL instance. No database service is included in the compose file.
+
+`.env` for Docker:
+```dotenv
+NODE_ENV=production
+PORT=20000
+ENABLE_DATABASE=1
+DATABASE_URL=postgresql://user:p%23ssword@10.x.x.x:5432/mydb?schema=myschema
+```
+
+Build and run manually:
 ```bash
 docker build -t mw-train-api .
 docker run --rm --env-file .env -p 20000:20000 mw-train-api
 ```
+
+Or with Docker Compose:
+```bash
+docker compose up -d
+```
+
+`docker-compose.yml`:
+```yaml
+version: '3.8'
+
+services:
+  app:
+    image: ghcr.io/joelingreen/mw-train-api:latest
+    container_name: mw_train_api_app
+    restart: unless-stopped
+    ports:
+      - "${PORT}:20000"
+    environment:
+      NODE_ENV:        ${NODE_ENV}
+      PORT:            20000
+      ENABLE_DATABASE: ${ENABLE_DATABASE}
+      DATABASE_URL:    ${DATABASE_URL}
+```
+
+On startup, if `ENABLE_DATABASE=1` the container automatically runs `prisma migrate deploy` against the external database before starting the server.
 
 ---
 
@@ -256,12 +299,12 @@ Returns job execution history ordered by `dateStart` descending.
 
 ## Error reference
 
-| Status | Condition                                                                                                       |
-|--------|-----------------------------------------------------------------------------------------------------------------|
-| `400`  | Invalid query param, invalid date, non-numeric limit, `from > to`, empty `ids`, or more than 50 IDs in `/trains/values` |
+| Status | Condition                                                                                                                        |
+|--------|----------------------------------------------------------------------------------------------------------------------------------|
+| `400`  | Invalid query param, invalid date, non-numeric limit, `from > to`, empty `ids`, or more than 50 IDs in `/trains/values`         |
 | `404`  | No successful batch or device missing/inactive in `/trains/:id`, or nonexistent device in `/trains/:id/history` or `/trains/:id/values` |
-| `503`  | Database disabled for data endpoints, or DB unreachable in `/api/v1/health`                                     |
-| `500`  | Unexpected server error                                                                                         |
+| `503`  | Database disabled for data endpoints, or DB unreachable in `/api/v1/health`                                                     |
+| `500`  | Unexpected server error                                                                                                          |
 
 ---
 
@@ -316,10 +359,13 @@ curl "http://localhost:20000/api/v1/batches?limit=5"
 Run `npx prisma generate` after every schema change or fresh `npm install`.
 
 **`ENABLE_DATABASE=1` but the server exits immediately with a DB error**
-Check that `DATABASE_URL` is reachable. Verify credentials, host, and port. Use `ENABLE_DATABASE=0` to start without a database.
+Check that `DATABASE_URL` is reachable. Verify credentials, host, and port. If the password contains special characters like `#`, URL-encode them (e.g. `#` → `%23`). Use `ENABLE_DATABASE=0` to start without a database.
 
 **`npm run dev` exits before serving the API**
 With `ENABLE_DATABASE=1`, startup validates the DB connection. If unreachable, the process exits before opening the port. Fix connectivity first or switch to mock mode.
+
+**Docker container cannot reach the external database**
+Ensure the remote PostgreSQL host allows inbound connections on port `5432` from the Docker host's IP. Check firewall rules (ufw, iptables, cloud security groups) on the database VPS.
 
 **Jest hangs after tests finish**
 Add `forceExit: true` to `jest.config.js` — caused by the Prisma connection pool staying open after the suite completes.

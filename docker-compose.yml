@@ -1,24 +1,6 @@
 version: '3.8'
 
 services:
-  postgres:
-    image: postgres:15-alpine
-    container_name: mw_train_api_postgres
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER:     ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB:       ${POSTGRES_DB}
-    ports:
-      - "5433:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   app:
     image: ghcr.io/joelingreen/mw-train-api:latest
     container_name: mw_train_api_app
@@ -26,14 +8,8 @@ services:
     ports:
       - "${PORT}:20000"
     environment:
-      NODE_ENV:          ${NODE_ENV}
-      PORT:              20000
-      ENABLE_DATABASE:   ${ENABLE_DATABASE}
-      DATABASE_URL:      "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
-    depends_on:
-      postgres:
-        condition: service_healthy
-
-volumes:
-  postgres_data:
-    driver: local
+      NODE_ENV:        ${NODE_ENV}
+      PORT:            20000
+      ENABLE_DATABASE: ${ENABLE_DATABASE}
+      DATABASE_URL:    ${DATABASE_URL}
+    # Sin depends_on — ya no hay postgres local
