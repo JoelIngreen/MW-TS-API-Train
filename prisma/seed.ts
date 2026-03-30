@@ -1,6 +1,6 @@
-import { Pool }                              from 'pg';
-import { PrismaPg }                           from '@prisma/adapter-pg';
-import { PrismaClient, InfrastructureType }   from '@prisma/client';
+import { Pool }    from 'pg';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@prisma/client';
 
 const DATABASE_URL = process.env.DATABASE_URL
   ?? 'postgresql://demo:secret@localhost:5433/cde_trains';
@@ -9,18 +9,11 @@ const pool    = new Pool({ connectionString: DATABASE_URL });
 const adapter = new PrismaPg(pool);
 const prisma  = new PrismaClient({ adapter });
 
-// ─── Proyecto ─────────────────────────────────────────────────────────────────
-
-const PROJECT = {
-  id:     'GRX001',
-  deName: 'Metro Granada — Línea 1',
-};
-
 // ─── Ruta (LineString Armilla ↔ Albolote) ────────────────────────────────────
 
 const ROUTE = {
-  id:     'RT001',
-  deName: 'Armilla-Albolote',
+  id:   'RT001',
+  name: 'Armilla-Albolote',
   geoJson: {
     type: 'FeatureCollection',
     features: [
@@ -131,35 +124,35 @@ const ROUTE = {
   },
 };
 
-// ─── Estaciones ───────────────────────────────────────────────────────────────
+// ─── Estaciones // esto debemos de quitarlo ───────────────────────────────────────────────────────────────
 
-const STATIONS: Array<{ id: string; deName: string; lng: number; lat: number }> = [
-  { id: 'ST001', deName: 'Palacio Deportes',     lng: -3.592726124399093, lat: 37.15411950354647 },
-  { id: 'ST003', deName: 'Dílar',                lng: -3.600947646759181, lat: 37.14922853173773 },
-  { id: 'ST004', deName: 'Parque Tecnológico',   lng: -3.606877748649936, lat: 37.14902376099734 },
-  { id: 'ST005', deName: 'Sierra Nevada',        lng: -3.614040203268928, lat: 37.14400960309844 },
-  { id: 'ST006', deName: 'Fernando de los Ríos', lng: -3.62073537072115,  lat: 37.14756844773714 },
-  { id: 'ST007', deName: 'Armilla',              lng: -3.627019338483422, lat: 37.14375061037687 },
-  { id: 'ST008', deName: 'Cerrillo Maracena',    lng: -3.624407836888537, lat: 37.20152068011703 },
-  { id: 'ST009', deName: 'Jaén',                 lng: -3.617172104965164, lat: 37.20405655075618 },
-  { id: 'ST010', deName: 'Estación Autobuses',   lng: -3.613312145169374, lat: 37.20010486001746 },
-  { id: 'ST011', deName: 'La Caleta',            lng: -3.60923191072294,  lat: 37.18651817587508 },
-  { id: 'ST012', deName: 'Universidad',          lng: -3.608405495603563, lat: 37.18076314970834 },
-  { id: 'ST013', deName: 'Méndez Núñez',         lng: -3.609574285007511, lat: 37.17649675322441 },
-  { id: 'ST014', deName: 'Recogidas',            lng: -3.605818767398603, lat: 37.17014836589114 },
-  { id: 'ST017', deName: 'Alcázar Genil',        lng: -3.602404621332028, lat: 37.16453801228062 },
-  { id: 'ST018', deName: 'Andrés Segovia',       lng: -3.595426451844162, lat: 37.15817305356057 },
-  { id: 'ST019', deName: 'Villarejo',            lng: -3.61469513758081,  lat: 37.18890108023236 },
-  { id: 'ST020', deName: 'Albolote',             lng: -3.653593837332551, lat: 37.22821231371822 },
-  { id: 'ST021', deName: 'Nuevo Los Cármenes',   lng: -3.596288631672167, lat: 37.15108110233305 },
-  { id: 'ST022', deName: 'Argentinita',          lng: -3.615504515638122, lat: 37.19601803303333 },
-  { id: 'ST023', deName: 'Estación Ferrocarril', lng: -3.608359758919477, lat: 37.18313107353546 },
-  { id: 'ST024', deName: 'Anfiteatro',           lng: -3.634314340989988, lat: 37.21109397218295 },
-  { id: 'ST025', deName: 'Vicuña',               lng: -3.63704348223996,  lat: 37.21413897716833 },
-  { id: 'ST026', deName: 'Juncaril',             lng: -3.645725586495018, lat: 37.22240616206356 },
-  { id: 'ST027', deName: 'Hípica',               lng: -3.5991089,         lat: 37.1607398        },
-  { id: 'ST028', deName: 'Maracena',             lng: -3.629439199229409, lat: 37.20635134602496 },
-  { id: 'ST029', deName: 'Luis Amador',          lng: -3.612667142872027, lat: 37.19386542504444 },
+const STATIONS: Array<{ id: string; name: string; longitude: number; latitude: number }> = [
+  { id: 'ST001', name: 'Palacio Deportes',     longitude: -3.592726124399093, latitude: 37.15411950354647 },
+  { id: 'ST003', name: 'Dílar',                longitude: -3.600947646759181, latitude: 37.14922853173773 },
+  { id: 'ST004', name: 'Parque Tecnológico',   longitude: -3.606877748649936, latitude: 37.14902376099734 },
+  { id: 'ST005', name: 'Sierra Nevada',        longitude: -3.614040203268928, latitude: 37.14400960309844 },
+  { id: 'ST006', name: 'Fernando de los Ríos', longitude: -3.62073537072115,  latitude: 37.14756844773714 },
+  { id: 'ST007', name: 'Armilla',              longitude: -3.627019338483422, latitude: 37.14375061037687 },
+  { id: 'ST008', name: 'Cerrillo Maracena',    longitude: -3.624407836888537, latitude: 37.20152068011703 },
+  { id: 'ST009', name: 'Jaén',                 longitude: -3.617172104965164, latitude: 37.20405655075618 },
+  { id: 'ST010', name: 'Estación Autobuses',   longitude: -3.613312145169374, latitude: 37.20010486001746 },
+  { id: 'ST011', name: 'La Caleta',            longitude: -3.60923191072294,  latitude: 37.18651817587508 },
+  { id: 'ST012', name: 'Universidad',          longitude: -3.608405495603563, latitude: 37.18076314970834 },
+  { id: 'ST013', name: 'Méndez Núñez',         longitude: -3.609574285007511, latitude: 37.17649675322441 },
+  { id: 'ST014', name: 'Recogidas',            longitude: -3.605818767398603, latitude: 37.17014836589114 },
+  { id: 'ST017', name: 'Alcázar Genil',        longitude: -3.602404621332028, latitude: 37.16453801228062 },
+  { id: 'ST018', name: 'Andrés Segovia',       longitude: -3.595426451844162, latitude: 37.15817305356057 },
+  { id: 'ST019', name: 'Villarejo',            longitude: -3.61469513758081,  latitude: 37.18890108023236 },
+  { id: 'ST020', name: 'Albolote',             longitude: -3.653593837332551, latitude: 37.22821231371822 },
+  { id: 'ST021', name: 'Nuevo Los Cármenes',   longitude: -3.596288631672167, latitude: 37.15108110233305 },
+  { id: 'ST022', name: 'Argentinita',          longitude: -3.615504515638122, latitude: 37.19601803303333 },
+  { id: 'ST023', name: 'Estación Ferrocarril', longitude: -3.608359758919477, latitude: 37.18313107353546 },
+  { id: 'ST024', name: 'Anfiteatro',           longitude: -3.634314340989988, latitude: 37.21109397218295 },
+  { id: 'ST025', name: 'Vicuña',               longitude: -3.63704348223996,  latitude: 37.21413897716833 },
+  { id: 'ST026', name: 'Juncaril',             longitude: -3.645725586495018, latitude: 37.22240616206356 },
+  { id: 'ST027', name: 'Hípica',               longitude: -3.5991089,         latitude: 37.1607398        },
+  { id: 'ST028', name: 'Maracena',             longitude: -3.629439199229409, latitude: 37.20635134602496 },
+  { id: 'ST029', name: 'Luis Amador',          longitude: -3.612667142872027, latitude: 37.19386542504444 },
 ];
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
@@ -167,58 +160,41 @@ const STATIONS: Array<{ id: string; deName: string; lng: number; lat: number }> 
 async function main() {
   console.log('🌱 Seeding database…');
 
-  await prisma.cfgProject.upsert({
-    where:  { id: PROJECT.id },
-    update: { deName: PROJECT.deName },
-    create: { id: PROJECT.id, deName: PROJECT.deName },
-  });
-  console.log(`✓ Project: ${PROJECT.id}`);
-
-  await prisma.railInfrastructure.upsert({
-    where:  { id: ROUTE.id },
-    update: { deName: ROUTE.deName, geoJson: ROUTE.geoJson },
-    create: {
-      id:        ROUTE.id,
-      deName:    ROUTE.deName,
-      deType:    InfrastructureType.ROUTE,
-      geoJson:   ROUTE.geoJson,
-      createdBy: 'seed',
-    },
-  });
-
-  await prisma.railProjectInfrastructure.upsert({
-    where:  { idProject_idInfrastructure: { idProject: PROJECT.id, idInfrastructure: ROUTE.id } },
-    update: {},
-    create: { idProject: PROJECT.id, idInfrastructure: ROUTE.id, createdBy: 'seed' },
-  });
-  console.log(`✓ Route: ${ROUTE.id} (${ROUTE.deName})`);
-
+  // 1. Upsert estaciones primero (la ruta las referencia)
   for (const s of STATIONS) {
-    const geoJson = {
-      type:     'Feature',
-      geometry: { type: 'Point', coordinates: [s.lng, s.lat] },
-      properties: { name: s.deName, type: 'station' },
-    };
-
-    await prisma.railInfrastructure.upsert({
+    await prisma.trainStation.upsert({
       where:  { id: s.id },
-      update: { deName: s.deName, geoJson },
+      update: { name: s.name, latitude: s.latitude, longitude: s.longitude },
       create: {
         id:        s.id,
-        deName:    s.deName,
-        deType:    InfrastructureType.STATION,
-        geoJson,
-        createdBy: 'seed',
+        name:      s.name,
+        latitude:  s.latitude,
+        longitude: s.longitude,
       },
-    });
-
-    await prisma.railProjectInfrastructure.upsert({
-      where:  { idProject_idInfrastructure: { idProject: PROJECT.id, idInfrastructure: s.id } },
-      update: {},
-      create: { idProject: PROJECT.id, idInfrastructure: s.id, createdBy: 'seed' },
     });
   }
   console.log(`✓ Stations: ${STATIONS.length} upserted`);
+
+  // 2. Upsert ruta, conectando las estaciones existentes
+  await prisma.trainRoute.upsert({
+    where:  { id: ROUTE.id },
+    update: {
+      name:    ROUTE.name,
+      geoJson: ROUTE.geoJson,
+      stations: {
+        set: STATIONS.map(s => ({ id: s.id })),
+      },
+    },
+    create: {
+      id:      ROUTE.id,
+      name:    ROUTE.name,
+      geoJson: ROUTE.geoJson,
+      stations: {
+        connect: STATIONS.map(s => ({ id: s.id })),
+      },
+    },
+  });
+  console.log(`✓ Route: ${ROUTE.id} (${ROUTE.name})`);
 
   console.log('✅ Seed complete.');
 }

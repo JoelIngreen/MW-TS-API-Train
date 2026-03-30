@@ -1,5 +1,5 @@
 /**
- * API Smoke Tests — 36 tests
+ * API Smoke Tests — 45 tests
  *
  * Setup:
  *   npm install
@@ -20,6 +20,38 @@ const DB_ENABLED = process.env.ENABLE_DATABASE === '1';
 
 /** Returns 200 if DB is active, 503 if not. */
 const expectedDbStatus = (enabled = DB_ENABLED) => (enabled ? 200 : 503);
+
+/** Asserts the shape of a DeviceSnapshot object */
+function assertSnapshot(snap: any) {
+  expect(snap).toHaveProperty('id');
+  expect(snap).toHaveProperty('idDevice');
+  expect(snap).toHaveProperty('idBatch');
+  expect(snap).toHaveProperty('resource');
+  expect(snap).toHaveProperty('capability');
+  expect(snap).toHaveProperty('status');
+  expect(snap).toHaveProperty('dateCreated');
+
+  // device — cfg_device fields
+  expect(snap).toHaveProperty('device');
+  expect(snap.device).toHaveProperty('name');
+  expect(snap.device).toHaveProperty('resource');
+  expect(snap.device).toHaveProperty('capability');
+  expect(snap.device).toHaveProperty('idExternal');
+
+  // trainPosition — null or object with position fields
+  expect(snap).toHaveProperty('trainPosition');
+  if (snap.trainPosition !== null) {
+    expect(snap.trainPosition).toHaveProperty('id');
+    expect(snap.trainPosition).toHaveProperty('idSnapshot');
+    expect(snap.trainPosition).toHaveProperty('minutesToNextStation');
+    expect(snap.trainPosition).toHaveProperty('latitude');
+    expect(snap.trainPosition).toHaveProperty('longitude');
+    expect(snap.trainPosition).toHaveProperty('idDepartureStation');
+    expect(snap.trainPosition).toHaveProperty('idNextStation');
+    expect(snap.trainPosition).toHaveProperty('departureStation');
+    expect(snap.trainPosition).toHaveProperty('nextStation');
+  }
+}
 
 // ─── /api/v1/health ───────────────────────────────────────────────────────────
 
@@ -51,6 +83,7 @@ describe('GET /api/v1/trains', () => {
       expect(res.body).toHaveProperty('data');
       expect(Array.isArray(res.body.data)).toBe(true);
       expect(res.body).toHaveProperty('nextCursor');
+      if (res.body.data.length > 0) assertSnapshot(res.body.data[0]);
     }
   });
 
@@ -66,6 +99,10 @@ describe('GET /api/v1/trains', () => {
     await request(app).get('/api/v1/trains?limit=abc').expect(400);
   });
 
+  it('returns 400 for limit above 100', async () => {
+    await request(app).get('/api/v1/trains?limit=999').expect(400);
+  });
+
   it('accepts comma-separated ids', async () => {
     const res = await request(app).get('/api/v1/trains?ids=301,314').expect(expectedDbStatus());
     if (DB_ENABLED) {
@@ -75,8 +112,8 @@ describe('GET /api/v1/trains', () => {
 
   it('applies limit and exposes nextCursor', async () => {
     if (!DB_ENABLED) return;
-    const res = await request(app).get('/api/v1/trains?limit=3').expect(200);
-    expect(res.body.data.length).toBeLessThanOrEqual(3);
+    const res = await request(app).get('/api/v1/trains?limit=1').expect(200);
+    expect(res.body.data.length).toBeLessThanOrEqual(1);
   });
 
   it('accepts active=true without error', async () => {
@@ -84,7 +121,12 @@ describe('GET /api/v1/trains', () => {
   });
 
   it('accepts active=false without error', async () => {
-    await request(app).get('/api/v1/trains?active=false').expect(expectedDbStatus());
+    const res = await request(app).get('/api/v1/trains?active=false').expect(expectedDbStatus());
+    if (DB_ENABLED) {
+      res.body.data.forEach((snap: any) => {
+        expect(snap.status).not.toBe('ACTIVE');
+      });
+    }
   });
 
   it('combines updatedSince and cursor without overwriting', async () => {
@@ -107,6 +149,7 @@ describe('GET /api/v1/trains/values', () => {
       expect(res.body).toHaveProperty('nextCursor');
       expect(Array.isArray(res.body.data)).toBe(true);
       expect(typeof res.body.grouped).toBe('object');
+      if (res.body.data.length > 0) assertSnapshot(res.body.data[0]);
     }
   });
 
@@ -177,17 +220,12 @@ describe('GET /api/v1/trains/:id', () => {
     expect(res.body).toHaveProperty('error');
   });
 
-  it('returns snapshot with required fields for known device', async () => {
+  it('returns snapshot with correct fields for known device', async () => {
     if (!DB_ENABLED) return;
     const res = await request(app).get('/api/v1/trains/301');
     expect([200, 404]).toContain(res.status);
     if (res.status === 200) {
-      expect(res.body).toHaveProperty('idDevice');
-      expect(res.body).toHaveProperty('device');
-      expect(res.body.device).toHaveProperty('deName');
-      expect(res.body.device).toHaveProperty('deType');
-      expect(res.body.device).toHaveProperty('deStatus');
-      expect(res.body.device).toHaveProperty('deExternalId');
+      assertSnapshot(res.body);
     }
   });
 
@@ -209,6 +247,7 @@ describe('GET /api/v1/trains/:id/history', () => {
       expect(res.body).toHaveProperty('count');
       expect(Array.isArray(res.body.data)).toBe(true);
       expect(res.body).toHaveProperty('nextCursor');
+      if (res.body.data.length > 0) assertSnapshot(res.body.data[0]);
     }
   });
 
@@ -238,7 +277,7 @@ describe('GET /api/v1/trains/:id/history', () => {
       .expect(expectedDbStatus());
   });
 
-  it('applies pagination with limit and exposes nextCursor', async () => {
+  it('applies pagination with limit', async () => {
     if (!DB_ENABLED) return;
     const res = await request(app).get('/api/v1/trains/301/history?limit=5');
     expect([200, 404]).toContain(res.status);
@@ -257,16 +296,12 @@ describe('GET /api/v1/trains/:id/history', () => {
     }
   });
 
-  it('each snapshot includes device with required fields', async () => {
+  it('each snapshot includes correct device and trainPosition fields', async () => {
     if (!DB_ENABLED) return;
     const res = await request(app).get('/api/v1/trains/301/history');
     expect([200, 404]).toContain(res.status);
     if (res.status === 200 && res.body.data.length > 0) {
-      const snap = res.body.data[0];
-      expect(snap.device).toHaveProperty('deName');
-      expect(snap.device).toHaveProperty('deType');
-      expect(snap.device).toHaveProperty('deStatus');
-      expect(snap.device).toHaveProperty('deExternalId');
+      assertSnapshot(res.body.data[0]);
     }
   });
 });
@@ -283,6 +318,7 @@ describe('GET /api/v1/trains/:id/values', () => {
       expect(res.body).toHaveProperty('count');
       expect(Array.isArray(res.body.data)).toBe(true);
       expect(res.body).toHaveProperty('nextCursor');
+      if (res.body.data.length > 0) assertSnapshot(res.body.data[0]);
     }
   });
 
@@ -312,7 +348,7 @@ describe('GET /api/v1/trains/:id/values', () => {
       .expect(expectedDbStatus());
   });
 
-  it('applies pagination with limit and exposes nextCursor', async () => {
+  it('applies pagination with limit', async () => {
     if (!DB_ENABLED) return;
     const res = await request(app).get('/api/v1/trains/301/values?limit=5');
     expect([200, 404]).toContain(res.status);
@@ -321,16 +357,12 @@ describe('GET /api/v1/trains/:id/values', () => {
     }
   });
 
-  it('each snapshot includes device with required fields', async () => {
+  it('each snapshot includes correct device and trainPosition fields', async () => {
     if (!DB_ENABLED) return;
     const res = await request(app).get('/api/v1/trains/301/values');
     expect([200, 404]).toContain(res.status);
     if (res.status === 200 && res.body.data.length > 0) {
-      const snap = res.body.data[0];
-      expect(snap.device).toHaveProperty('deName');
-      expect(snap.device).toHaveProperty('deType');
-      expect(snap.device).toHaveProperty('deStatus');
-      expect(snap.device).toHaveProperty('deExternalId');
+      assertSnapshot(res.body.data[0]);
     }
   });
 });
@@ -347,9 +379,9 @@ describe('GET /api/v1/batches', () => {
   });
 
   it('accepts custom limit', async () => {
-    const res = await request(app).get('/api/v1/batches?limit=5').expect(expectedDbStatus());
+    const res = await request(app).get('/api/v1/batches?limit=1').expect(expectedDbStatus());
     if (DB_ENABLED) {
-      expect(res.body.data.length).toBeLessThanOrEqual(5);
+      expect(res.body.data.length).toBeLessThanOrEqual(1);
     }
   });
 

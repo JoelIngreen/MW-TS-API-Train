@@ -8,15 +8,14 @@ datasource db {
 
 // ─── ENUMs ────────────────────────────────────────────────────────────────────
 
-enum InfrastructureType {
-  STATION
-  ROUTE
+enum ResourceType {
+  TRAIN
+  ELEVATOR
 }
 
-enum DeviceType {
-  TRAIN
-  BUS
-  SENSOR
+enum CapabilityType {
+  POSITION
+  ELECTRICAL
 }
 
 enum DeviceStatus {
@@ -34,97 +33,21 @@ enum BatchStatus {
 
 // ─── cfg_ — CONFIGURACIÓN ─────────────────────────────────────────────────────
 
-model CfgProject {
-  id          String   @id @db.VarChar(10)
-  deName      String
-  dateCreated DateTime @default(now())
+model Device {
+  id         String         @id @db.VarChar(10)
+  idExternal String         @db.VarChar(50)
+  resource   ResourceType
+  capability CapabilityType
+  name       String
 
-  devices         CfgProjectDevice[]
-  infrastructures RailProjectInfrastructure[]
+  @@unique([idExternal, resource, capability])
 
-  @@map("cfg_project")
-}
+  snapshots DeviceSnapshot[]
 
-model CfgDevice {
-  id           String       @id @db.VarChar(10)
-  deExternalId String       @unique @db.VarChar(50)
-  deType       DeviceType   @default(TRAIN)
-  deName       String?
-  deStatus     DeviceStatus @default(ACTIVE)
-  createdBy    String       @db.VarChar(10)
-  updatedBy    String?      @db.VarChar(10)
-  deletedBy    String?      @db.VarChar(10)
-  dateCreated  DateTime     @default(now())
-  dateUpdated  DateTime?
-  dateDeleted  DateTime?
-
-  projectLinks CfgProjectDevice[]
-  snapshots    JobDeviceSnapshot[]
-
-  @@index([deExternalId])
-  @@index([deType])
-  @@index([deStatus])
+  @@index([idExternal])
+  @@index([resource])
+  @@index([capability])
   @@map("cfg_device")
-}
-
-model CfgProjectDevice {
-  idProject   String    @db.VarChar(10)
-  idDevice    String    @db.VarChar(10)
-  createdBy   String    @db.VarChar(10)
-  updatedBy   String?   @db.VarChar(10)
-  deletedBy   String?   @db.VarChar(10)
-  dateCreated DateTime  @default(now())
-  dateUpdated DateTime?
-  dateDeleted DateTime?
-
-  project CfgProject @relation(fields: [idProject], references: [id])
-  device  CfgDevice  @relation(fields: [idDevice], references: [id])
-
-  @@id([idProject, idDevice])
-  @@index([idProject])
-  @@index([idDevice])
-  @@map("cfg_project_device")
-}
-
-// ─── rail_ — INFRAESTRUCTURA FERROVIARIA ──────────────────────────────────────
-
-model RailInfrastructure {
-  id          String             @id @db.VarChar(10)
-  deName      String
-  deType      InfrastructureType
-  geoJson     Json
-  createdBy   String             @db.VarChar(10)
-  updatedBy   String?            @db.VarChar(10)
-  deletedBy   String?            @db.VarChar(10)
-  dateCreated DateTime           @default(now())
-  dateUpdated DateTime?
-  dateDeleted DateTime?
-
-  projectLinks        RailProjectInfrastructure[]
-  snapshotsDeparture  JobDeviceSnapshot[]         @relation("DepartureStation")
-  snapshotsNext       JobDeviceSnapshot[]         @relation("NextStation")
-
-  @@index([deType])
-  @@index([deName])
-  @@map("rail_infrastructure")
-}
-
-model RailProjectInfrastructure {
-  idProject        String    @db.VarChar(10)
-  idInfrastructure String    @db.VarChar(10)
-  createdBy        String    @db.VarChar(10)
-  updatedBy        String?   @db.VarChar(10)
-  deletedBy        String?   @db.VarChar(10)
-  dateCreated      DateTime  @default(now())
-  dateUpdated      DateTime?
-  dateDeleted      DateTime?
-
-  project        CfgProject         @relation(fields: [idProject], references: [id])
-  infrastructure RailInfrastructure @relation(fields: [idInfrastructure], references: [id])
-
-  @@id([idProject, idInfrastructure])
-  @@index([idProject])
-  @@map("rail_project_infrastructure")
 }
 
 // ─── job_ — OPERACIONAL ───────────────────────────────────────────────────────
@@ -140,7 +63,7 @@ model JobExecutionBatch {
   dateCreated          DateTime    @default(now()) @db.Timestamptz
 
   rawData   JobRawData[]
-  snapshots JobDeviceSnapshot[]
+  snapshots DeviceSnapshot[]
 
   @@index([dateStart])
   @@index([deStatus])
@@ -150,39 +73,82 @@ model JobExecutionBatch {
 model JobRawData {
   id            String   @id @default(uuid())
   idBatch       String
-  executionDate DateTime @db.Timestamptz
+  dateExecution DateTime @db.Timestamptz
   payload       Json
   dateCreated   DateTime @default(now()) @db.Timestamptz
 
   batch JobExecutionBatch @relation(fields: [idBatch], references: [id])
 
   @@index([idBatch])
-  @@index([executionDate])
+  @@index([dateExecution])
   @@map("job_raw_data")
 }
 
-model JobDeviceSnapshot {
-  id                     String       @id @default(uuid())
-  idDevice               String       @db.VarChar(10)
-  idBatch                String
-  idDepartureStation     String?      @db.VarChar(10)
-  idNextStation          String?      @db.VarChar(10)
-  deStatus               DeviceStatus @default(ACTIVE)
-  nmMinutesToNextStation Float?
-  nmLat                  Float?
-  nmLng                  Float?
-  flActive               Boolean      @default(true)
-  dateCreated            DateTime     @default(now()) @db.Timestamptz
+// Histórico genérico — válido para cualquier tipo de dispositivo
+model DeviceSnapshot {
+  id          String         @id @default(uuid())
+  idDevice    String         @db.VarChar(10)
+  idBatch     String
+  resource    ResourceType   
+  capability  CapabilityType 
+  status      DeviceStatus   @default(ACTIVE)
+  dateCreated DateTime       @default(now()) @db.Timestamptz
 
-  device           CfgDevice           @relation(fields: [idDevice], references: [id])
-  batch            JobExecutionBatch   @relation(fields: [idBatch], references: [id])
-  departureStation RailInfrastructure? @relation("DepartureStation", fields: [idDepartureStation], references: [id])
-  nextStation      RailInfrastructure? @relation("NextStation", fields: [idNextStation], references: [id])
+  device Device            @relation(fields: [idDevice], references: [id])
+  batch  JobExecutionBatch @relation(fields: [idBatch], references: [id])
+
+  trainPosition TrainPosition?
+  // elevatorElectrical ElevatorElectrical? ← futuro
 
   @@index([idDevice, dateCreated])
   @@index([idBatch])
+  @@index([resource, capability]) // ← filtrar snapshots por tipo eficientemente
+  @@map("job_device_snapshot")
+}
+
+// Detalle específico para trenes — relación 1 a 1 con DeviceSnapshot
+model TrainPosition {
+  id                   String  @id @default(uuid())
+  idSnapshot           String  @unique @db.VarChar(36)
+  idDepartureStation   String? @db.VarChar(10)
+  idNextStation        String? @db.VarChar(10)
+  minutesToNextStation Float?
+  latitude             Float?
+  longitude            Float?
+
+  snapshot         DeviceSnapshot @relation(fields: [idSnapshot], references: [id])
+  departureStation TrainStation?  @relation("DepartureStation", fields: [idDepartureStation], references: [id])
+  nextStation      TrainStation?  @relation("NextStation", fields: [idNextStation], references: [id])
+
+  @@index([idSnapshot])
   @@index([idDepartureStation])
   @@index([idNextStation])
-  @@index([deStatus])
-  @@map("job_device_snapshot")
+  @@map("job_train_position")
+}
+
+// ─── rail_ — INFRAESTRUCTURA FERROVIARIA ──────────────────────────────────────
+
+model TrainStation {
+  id        String @id @db.VarChar(10)
+  name      String
+  latitude  Float
+  longitude Float
+
+  departureSnapshots TrainPosition[] @relation("DepartureStation")
+  nextSnapshots      TrainPosition[] @relation("NextStation")
+
+  routes TrainRoute[]
+
+  @@index([name])
+  @@map("rail_station")
+}
+
+model TrainRoute {
+  id      String @id @default(uuid())
+  name    String
+  geoJson Json
+
+  stations TrainStation[]
+
+  @@map("rail_route")
 }

@@ -9,6 +9,7 @@ Node.js + TypeScript REST API that exposes real-time train snapshot data ingeste
 cp .env.example .env
 npm install
 npx prisma generate
+npx prisma db seed
 npm run dev
 ```
 
@@ -60,9 +61,9 @@ src/
 prisma/
 ├── schema.prisma             Source of truth for the DB schema
 ├── prisma.config.ts          Prisma 7 config with pg adapter
-└── seed.ts                   Idempotent seed (project, route, stations)
+└── seed.ts                   Idempotent seed (route and stations — required after prisma db reset)
 tests/
-└── smoke.test.ts             44 smoke tests covering all endpoints
+└── smoke.test.ts             45 smoke tests covering all endpoints
 ```
 
 ---
@@ -80,6 +81,21 @@ export const prisma = new PrismaClient({ adapter });
 
 `prisma` is `null` when `ENABLE_DATABASE=0`. All routes check this with `requireDb()` before calling the service layer.
 
+### Schema overview
+
+The data model is split across four tables:
+
+| Table | Prisma model | Purpose |
+|---|---|---|
+| `cfg_device` | `Device` | Device registry — one row per physical train |
+| `job_execution_batch` | `JobExecutionBatch` | One row per ingestor run with status and timing |
+| `job_device_snapshot` | `DeviceSnapshot` | Generic snapshot per device per batch |
+| `job_train_position` | `TrainPosition` | Position detail — 1-to-1 with `DeviceSnapshot` |
+| `rail_station` | `TrainStation` | Station catalog seeded once |
+| `rail_route` | `TrainRoute` | Route geometry (GeoJSON LineString) |
+
+`DeviceSnapshot` stores the generic fields (`status`, `resource`, `capability`). `TrainPosition` stores all position-specific data (`latitude`, `longitude`, `minutesToNextStation`, `idDepartureStation`, `idNextStation`). This separation allows future device types (e.g. elevators) to attach their own detail table without touching the snapshot model.
+
 ### External database
 
 The API connects to an external PostgreSQL instance — no database container is bundled with this service. Set `DATABASE_URL` in your `.env` to point at the remote host before starting the server or deploying via Docker. Ensure the remote host's firewall allows inbound connections on port `5432` from your server's IP.
@@ -95,7 +111,7 @@ npx prisma migrate dev
 # Apply migrations in production
 npx prisma migrate deploy
 
-# Seed project, route and stations (idempotent)
+# Seed route and stations (idempotent — must run after prisma db reset)
 npx prisma db seed
 ```
 
@@ -103,6 +119,8 @@ The schema source of truth is `prisma/schema.prisma`. To generate the equivalent
 ```bash
 npx prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script > docs/schema.sql
 ```
+
+> **Important:** Always run `npx prisma db seed` after a `prisma db reset`. The seed populates `rail_station` and `rail_route`, which are required for `TrainPosition` to resolve station relations correctly.
 
 ---
 
@@ -170,6 +188,41 @@ On startup, if `ENABLE_DATABASE=1` the container automatically runs `prisma migr
 
 All endpoints are prefixed with `/api/v1`. Full interactive docs at `/api/v1/docs`.
 
+### Response shape — DeviceSnapshot
+
+All data endpoints return `DeviceSnapshot` objects with the following structure:
+
+```jsonc
+{
+  "id": "uuid",
+  "idDevice": "301",
+  "idBatch": "uuid",
+  "resource": "TRAIN",
+  "capability": "POSITION",
+  "status": "ACTIVE",
+  "dateCreated": "2026-03-30T11:25:58.625Z",
+  "device": {
+    "name": "TREN # 301",
+    "resource": "TRAIN",
+    "capability": "POSITION",
+    "idExternal": "301"
+  },
+  "trainPosition": {          // null if not a TRAIN/POSITION snapshot
+    "id": "uuid",
+    "idSnapshot": "uuid",
+    "idDepartureStation": "ST026",
+    "idNextStation": "ST007",
+    "minutesToNextStation": 4.988,
+    "latitude": 37.196,
+    "longitude": -3.615,
+    "departureStation": { "id": "ST026", "name": "Juncaril" },
+    "nextStation":      { "id": "ST007", "name": "Armilla"  }
+  }
+}
+```
+
+---
+
 ### GET /api/v1/health
 
 Readiness check for the API and database layer.
@@ -204,7 +257,7 @@ Returns the most recent snapshot per device from the last successful batch.
 | Param          | Type            | Description                                                           |
 |----------------|-----------------|-----------------------------------------------------------------------|
 | `ids`          | `string`        | Comma-separated device IDs, e.g. `301,314`. Empty entries are ignored |
-| `active`       | `true\|false`   | Filter by active status                                               |
+| `active`       | `true\|false`   | Filter by active status (`status = ACTIVE` or `status != ACTIVE`)     |
 | `updatedSince` | ISO 8601        | Return only snapshots created after this datetime                     |
 | `limit`        | integer (1–100) | Page size. Default: `50`                                              |
 | `cursor`       | ISO 8601        | `dateCreated` of the last item seen — cursor pagination               |
@@ -247,9 +300,9 @@ Both `data` and `grouped` represent the same page. `grouped` is built in memory 
 
 ### GET /api/v1/trains/:id
 
-Returns the active snapshot for a single device from the last successful batch.
+Returns the active snapshot for a single device from the last successful batch. If the device is not present in the last batch, falls back to the most recent known active snapshot across all batches and includes `"_source": "last_known"` in the response.
 
-Returns `404` if there is no successful batch yet, or if the device is not present and active in that batch.
+Returns `404` if the device does not exist or has no active snapshot in any batch.
 
 ---
 
@@ -272,18 +325,7 @@ Returns `404` only if the device ID does not exist in `cfg_device`. If the devic
 
 ### GET /api/v1/trains/:id/values
 
-Alias of `GET /api/v1/trains/:id/history`. Returns snapshots for a single device in a date range with identical params and response shape.
-
-| Param    | Type            | Description                                 |
-|----------|-----------------|---------------------------------------------|
-| `from`   | ISO 8601        | Start of date range. Default: last 24 hours |
-| `to`     | ISO 8601        | End of date range. Default: now             |
-| `limit`  | integer (1–100) | Page size. Default: `50`                    |
-| `cursor` | ISO 8601        | `dateCreated` of the last item seen         |
-
-`from` must be before or equal to `to`, otherwise `400`.
-
-Returns `404` only if the device ID does not exist in `cfg_device`. If the device exists but has no snapshots in the requested window, the response is `200` with `count: 0` and `data: []`.
+Alias of `GET /api/v1/trains/:id/history`. Identical params and response shape.
 
 ---
 
@@ -302,7 +344,7 @@ Returns job execution history ordered by `dateStart` descending.
 | Status | Condition                                                                                                                        |
 |--------|----------------------------------------------------------------------------------------------------------------------------------|
 | `400`  | Invalid query param, invalid date, non-numeric limit, `from > to`, empty `ids`, or more than 50 IDs in `/trains/values`         |
-| `404`  | No successful batch or device missing/inactive in `/trains/:id`, or nonexistent device in `/trains/:id/history` or `/trains/:id/values` |
+| `404`  | Device not found in `/trains/:id`, or nonexistent device in `/trains/:id/history` or `/trains/:id/values`                       |
 | `503`  | Database disabled for data endpoints, or DB unreachable in `/api/v1/health`                                                     |
 | `500`  | Unexpected server error                                                                                                          |
 
@@ -340,14 +382,13 @@ The same test file works in CI without a database and in development with a real
 curl http://localhost:20000/api/v1/health
 curl http://localhost:20000/api/v1/trains
 curl "http://localhost:20000/api/v1/trains?ids=301,314&active=true"
-curl "http://localhost:20000/api/v1/trains?limit=3"
+curl "http://localhost:20000/api/v1/trains?active=false"
+curl "http://localhost:20000/api/v1/trains?limit=1"
 curl http://localhost:20000/api/v1/trains/301
-curl "http://localhost:20000/api/v1/trains/301/history?from=2026-03-05T00:00:00Z&to=2026-03-05T23:59:59Z"
+curl "http://localhost:20000/api/v1/trains/301/history?from=2026-03-30T00:00:00Z&to=2026-03-30T23:59:59Z"
 curl "http://localhost:20000/api/v1/trains/301/history?limit=5"
-curl "http://localhost:20000/api/v1/trains/301/values?from=2026-03-05T00:00:00Z&to=2026-03-05T23:59:59Z"
-curl "http://localhost:20000/api/v1/trains/301/values?limit=5"
-curl "http://localhost:20000/api/v1/trains/values?ids=301,302,314"
-curl "http://localhost:20000/api/v1/trains/values?ids=301,302&from=2026-03-12T00:00:00Z&to=2026-03-12T23:59:59Z"
+curl "http://localhost:20000/api/v1/trains/301/values?from=2026-03-30T00:00:00Z&to=2026-03-30T23:59:59Z"
+curl "http://localhost:20000/api/v1/trains/values?ids=301,308,314&from=2026-03-30T00:00:00Z&to=2026-03-30T23:59:59Z"
 curl "http://localhost:20000/api/v1/batches?limit=5"
 ```
 
@@ -370,8 +411,11 @@ Ensure the remote PostgreSQL host allows inbound connections on port `5432` from
 **Jest hangs after tests finish**
 Add `forceExit: true` to `jest.config.js` — caused by the Prisma connection pool staying open after the suite completes.
 
+**Stations or routes missing after `prisma db reset`**
+Run `npx prisma db seed` — the reset wipes all data including the station and route catalog. Without the seed, `TrainPosition` relations to `TrainStation` will be `null`.
+
 ---
 
 ## Relation to mw-train-ingestor-job
 
-This repo contains only the **read API**. It shares the same PostgreSQL database and Prisma schema as `mw-train-ingestor-job`, which is responsible for fetching data from the external train API, calculating positions with Turf.js and writing snapshots to the database. Neither repo depends on the other at runtime — they communicate only through the shared database.
+This repo contains only the **read API**. It shares the same PostgreSQL database and Prisma schema as `mw-train-ingestor-job`, which is responsible for fetching data from the external train API, calculating positions with Turf.js and writing snapshots to the database following the flow: upsert `Device` → create `JobExecutionBatch` → store `JobRawData` → create `DeviceSnapshot` → persist `TrainPosition` linked to the snapshot. Neither repo depends on the other at runtime — they communicate only through the shared database.
