@@ -6,9 +6,15 @@ const log = getLogger('trains.service');
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 const SNAPSHOT_INCLUDE = {
-  device:           { select: { deName: true, deType: true, deStatus: true, deExternalId: true } },
-  departureStation: { select: { deName: true } },
-  nextStation:      { select: { deName: true } },
+  device: {
+    select: { name: true, resource: true, capability: true, idExternal: true },
+  },
+  trainPosition: {
+    include: {
+      departureStation: { select: { id: true, name: true } },
+      nextStation:      { select: { id: true, name: true } },
+    },
+  },
 } as const;
 
 export interface TrainsQuery {
@@ -65,11 +71,11 @@ export async function getActiveSnapshots(query: TrainsQuery) {
   const where: any = {
     idBatch: lastBatch.id,
     ...(ids                                   && { idDevice:    { in: ids } }),
-    ...(active !== undefined                  && { flActive:    active === 'true' }),
+    ...(active !== undefined                  && { status:      active === 'true' ? 'ACTIVE' : { not: 'ACTIVE' } }),
     ...(Object.keys(dateCreatedFilter).length && { dateCreated: dateCreatedFilter }),
   };
 
-  const snapshots = await prisma!.jobDeviceSnapshot.findMany({
+  const snapshots = await prisma!.deviceSnapshot.findMany({
     where,
     include: SNAPSHOT_INCLUDE,
     orderBy: { dateCreated: 'asc' },
@@ -97,7 +103,7 @@ export async function getSnapshotsByIds(query: ValuesQuery) {
   };
   if (cursor) dateCreatedFilter.gt = new Date(cursor);
 
-  const rows = await prisma!.jobDeviceSnapshot.findMany({
+  const rows = await prisma!.deviceSnapshot.findMany({
     where: {
       idDevice:    { in: ids },
       dateCreated: dateCreatedFilter,
@@ -111,7 +117,6 @@ export async function getSnapshotsByIds(query: ValuesQuery) {
   const data       = hasMore ? rows.slice(0, limit) : rows;
   const nextCursor = hasMore ? data.at(-1)!.dateCreated.toISOString() : null;
 
-  // Build grouped map in memory — no extra DB query
   const grouped = data.reduce<Record<string, typeof data>>((acc, snapshot) => {
     const key = snapshot.idDevice;
     if (!acc[key]) acc[key] = [];
@@ -132,17 +137,17 @@ export async function getSnapshotById(idDevice: string) {
 
   if (!lastBatch) return null;
 
-  // Primero busca en el último batch
-  const snapshot = await prisma!.jobDeviceSnapshot.findFirst({
-    where:   { idDevice, idBatch: lastBatch.id, flActive: true },
+  // Busca en el último batch con status ACTIVE
+  const snapshot = await prisma!.deviceSnapshot.findFirst({
+    where:   { idDevice, idBatch: lastBatch.id, status: 'ACTIVE' },
     include: SNAPSHOT_INCLUDE,
   });
 
   if (snapshot) return { ...snapshot, _source: 'live' };
 
   // Si no está en el último batch, busca el más reciente conocido
-  const lastKnown = await prisma!.jobDeviceSnapshot.findFirst({
-    where:   { idDevice, flActive: true },
+  const lastKnown = await prisma!.deviceSnapshot.findFirst({
+    where:   { idDevice, status: 'ACTIVE' },
     include: SNAPSHOT_INCLUDE,
     orderBy: { dateCreated: 'desc' },
   });
@@ -155,7 +160,7 @@ export async function getSnapshotById(idDevice: string) {
 // ─── GET /trains/:id/history ──────────────────────────────────────────────────
 
 export async function deviceExists(idDevice: string): Promise<boolean> {
-  const row = await prisma!.cfgDevice.findUnique({
+  const row = await prisma!.device.findUnique({
     where:  { id: idDevice },
     select: { id: true },
   });
@@ -174,7 +179,7 @@ export async function getSnapshotHistory(idDevice: string, query: RangeQuery) {
   };
   if (cursor) dateCreatedFilter.gt = new Date(cursor);
 
-  const rows = await prisma!.jobDeviceSnapshot.findMany({
+  const rows = await prisma!.deviceSnapshot.findMany({
     where:   { idDevice, dateCreated: dateCreatedFilter },
     include: SNAPSHOT_INCLUDE,
     orderBy: { dateCreated: 'asc' },

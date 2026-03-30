@@ -5,16 +5,13 @@ extendZodWithOpenApi(z);
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-/** ISO 8601 datetime — rejects invalid strings before Prisma sees them */
 const isoDatetime = z.iso.datetime();
 
-/** Cursor must be a valid ISO datetime string */
 const cursorSchema = isoDatetime.optional().openapi({
   description: 'dateCreated of the last item seen (ISO 8601). Used for cursor pagination.',
   example: '2026-03-12T09:04:30.912Z',
 });
 
-/** Sanitise a comma-separated IDs string: trim + remove empty entries */
 const sanitiseIds = (val: string): string[] =>
   val.split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -80,48 +77,76 @@ export const ValuesQuerySchema = z
 
 // ─── Shared ───────────────────────────────────────────────────────────────────
 
-const StationSchema = z
-  .object({ deName: z.string().openapi({ example: 'Juncaril' }) })
+/**
+ * rail_station — devuelto dentro de TrainPosition como departureStation / nextStation
+ */
+const TrainStationSchema = z
+  .object({
+    id:   z.string().openapi({ example: 'ST007' }),
+    name: z.string().openapi({ example: 'Armilla' }),
+  })
   .nullable()
-  .openapi('Station');
+  .openapi('TrainStation');
 
+/**
+ * job_train_position — relación 1-a-1 con DeviceSnapshot.
+ * null cuando el snapshot no es de tipo TRAIN/POSITION.
+ */
+const TrainPositionSchema = z
+  .object({
+    id:                    z.string().uuid(),
+    idSnapshot:            z.string(),
+    idDepartureStation:    z.string().nullable().openapi({ example: 'ST007' }),
+    idNextStation:         z.string().nullable().openapi({ example: 'ST001' }),
+    minutesToNextStation:  z.number().nullable().openapi({ example: 2.09 }),
+    latitude:              z.number().nullable().openapi({ example: 37.214 }),
+    longitude:             z.number().nullable().openapi({ example: -3.601 }),
+    departureStation:      TrainStationSchema,
+    nextStation:           TrainStationSchema,
+  })
+  .nullable()
+  .openapi('TrainPosition');
+
+/**
+ * cfg_device — configuración del dispositivo.
+ */
 const DeviceSchema = z
   .object({
-    deName:       z.string().nullable().openapi({ example: 'Tren 420' }),
-    deType:       z.enum(['TRAIN', 'BUS', 'SENSOR']).openapi({ example: 'TRAIN' }),
-    deStatus:     z.enum(['ACTIVE', 'INACTIVE', 'MAINTENANCE']),
-    deExternalId: z.string().openapi({ example: 'CMP420' }),
+    name:       z.string().openapi({ example: 'Tren 420' }),
+    resource:   z.enum(['TRAIN', 'ELEVATOR']).openapi({ example: 'TRAIN' }),
+    capability: z.enum(['POSITION', 'ELECTRICAL']).openapi({ example: 'POSITION' }),
+    idExternal: z.string().openapi({ example: 'CMP420' }),
   })
   .openapi('Device');
 
+/**
+ * job_device_snapshot — snapshot genérico.
+ * Los datos de posición viven en trainPosition (relación 1-a-1).
+ */
 export const DeviceSnapshotSchema = z
   .object({
-    id:                     z.string().uuid(),
-    idDevice:               z.string().openapi({ example: '420' }),
-    idBatch:                z.string().uuid(),
-    idDepartureStation:     z.string().nullable().openapi({ example: 'STN0001' }),
-    idNextStation:          z.string().nullable().openapi({ example: 'STN0002' }),
-    deStatus:               z.enum(['ACTIVE', 'INACTIVE', 'MAINTENANCE']),
-    nmMinutesToNextStation: z.number().nullable().openapi({ example: 2.09 }),
-    nmLat:                  z.number().nullable().openapi({ example: 37.214 }),
-    nmLng:                  z.number().nullable().openapi({ example: -3.601 }),
-    flActive:               z.boolean(),
-    dateCreated:            z.string(),
-    device:                 DeviceSchema,
-    departureStation:       StationSchema,
-    nextStation:            StationSchema,
+    id:           z.string().uuid(),
+    idDevice:     z.string().openapi({ example: '420' }),
+    idBatch:      z.string().uuid(),
+    resource:     z.enum(['TRAIN', 'ELEVATOR']),
+    capability:   z.enum(['POSITION', 'ELECTRICAL']),
+    status:       z.enum(['ACTIVE', 'INACTIVE', 'MAINTENANCE']),
+    dateCreated:  z.string(),
+    device:       DeviceSchema,
+    trainPosition: TrainPositionSchema,
   })
   .openapi('DeviceSnapshot');
 
 export const BatchSchema = z
   .object({
-    id:                z.string().uuid(),
-    dateStart:         z.string(),
-    dateEnd:           z.string().nullable(),
-    nmDevicesDetected: z.number().int().nullable().openapi({ example: 5 }),
-    deStatus:          z.enum(['PENDING', 'SUCCESS', 'PARTIAL', 'ERROR']),
-    deError:           z.string().nullable(),
-    dateCreated:       z.string(),
+    id:                   z.string().uuid(),
+    dateStart:            z.string(),
+    dateEnd:              z.string().nullable(),
+    nmDevicesDetected:    z.number().int().nullable().openapi({ example: 5 }),
+    nmDevicesDeactivated: z.number().int().nullable().openapi({ example: 1 }),
+    deStatus:             z.enum(['PENDING', 'SUCCESS', 'PARTIAL', 'ERROR']),
+    deError:              z.string().nullable(),
+    dateCreated:          z.string(),
   })
   .openapi('Batch');
 
@@ -169,11 +194,9 @@ export const ValuesHistoryResponseSchema = z
       description: 'Flat array of snapshots ordered by dateCreated asc.',
     }),
     grouped: z.record(z.string(), z.array(DeviceSnapshotSchema)).openapi({
-      description:
-        'Snapshots grouped by idDevice. Each key is an idDevice; value is its ordered snapshot array.',
+      description: 'Snapshots grouped by idDevice.',
       example: {
-        '301': [{ idDevice: '301', nmLat: 37.214, nmLng: -3.601 }],
-        '302': [{ idDevice: '302', nmLat: 37.220, nmLng: -3.598 }],
+        '301': [{ idDevice: '301', trainPosition: { latitude: 37.214, longitude: -3.601 } }],
       },
     }),
   })
