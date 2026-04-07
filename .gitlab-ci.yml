@@ -2,20 +2,12 @@ stages:
   - test
   - build
 
-# Variables globales — define estas en GitLab → Settings → CI/CD → Variables
-# CI_REGISTRY_USER     → tu usuario de GitLab (o usa el built-in $CI_REGISTRY_USER)
-# CI_REGISTRY_PASSWORD → tu token/contraseña  (o usa el built-in $CI_REGISTRY_PASSWORD)
-# GitLab inyecta automáticamente CI_REGISTRY, CI_REGISTRY_IMAGE, CI_COMMIT_REF_SLUG
-
 variables:
-  # Usar el registry integrado de GitLab (registry.gitlab.com)
   IMAGE: $CI_REGISTRY_IMAGE
-  TAG: $CI_COMMIT_REF_SLUG          # "main", "dev", etc.
+  TAG: $CI_COMMIT_REF_SLUG
   DOCKER_BUILDKIT: "1"
+  DUMMY_DATABASE_URL: "postgresql://dummy:dummy@localhost:5432/dummy"
 
-# ─────────────────────────────────────────
-# STAGE: test
-# ─────────────────────────────────────────
 test:
   stage: test
   image: node:20-alpine
@@ -27,12 +19,9 @@ test:
       - node_modules/
   script:
     - npm ci
-    - npx prisma generate
+    - DATABASE_URL=$DUMMY_DATABASE_URL npx prisma generate
     - npm test
 
-# ─────────────────────────────────────────
-# STAGE: build & push
-# ─────────────────────────────────────────
 build:
   stage: build
   image: docker:26
@@ -41,15 +30,12 @@ build:
   only:
     - main
   needs:
-    - test                            # solo arranca si test pasa (igual que GitHub)
+    - test
   before_script:
     - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
   script:
-    # Build
-    - docker build -t "$IMAGE:$TAG" .
-    # Push con el tag de la rama (ej: "main")
+    - docker build --build-arg DATABASE_URL="$DUMMY_DATABASE_URL" -t "$IMAGE:$TAG" .
     - docker push "$IMAGE:$TAG"
-    # Tag + push "latest" solo cuando es la rama main
     - |
       if [ "$CI_COMMIT_REF_NAME" = "main" ]; then
         docker tag "$IMAGE:$TAG" "$IMAGE:latest"
